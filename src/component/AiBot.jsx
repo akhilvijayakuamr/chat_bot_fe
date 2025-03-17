@@ -16,8 +16,8 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 const API_KEY = import.meta.env.VITE_ELEVEN_LABS_API_KEY;
 const ELEVEN_LABS_VOICE_ID = import.meta.env.VITE_ELEVEN_LABS_VOICE_ID;
 
-// Set maximum listening duration to 5 minutes (300,000 milliseconds)
-const MAX_LISTENING_DURATION = 300000000; 
+// Set maximum listening duration to  minutes (300,000 milliseconds)
+const MAX_LISTENING_DURATION = 300000; 
 
 export default function AiBot() {
   const [listening, setListening] = useState(false);
@@ -36,6 +36,7 @@ export default function AiBot() {
   recognition.lang = "en-US";
 
 
+
   recognition.onresult = (event) => {
     const transcript = event.results[0][0].transcript;
     setRecognizedText(transcript);
@@ -45,6 +46,7 @@ export default function AiBot() {
   recognition.onerror = (event) => {
     console.error("Speech recognition error", event.error);
   };
+
 
   const startListening = () => {
     setListening(true);
