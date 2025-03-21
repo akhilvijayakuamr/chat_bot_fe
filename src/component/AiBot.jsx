@@ -31,13 +31,13 @@ export default function AiBot() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const recognition = new SpeechRecognition();
   recognition.interimResults = false;
-  recognition.continuous = true;
+  recognition.continuous = false;
   recognition.lang = "en-US";
 
   recognition.onresult = (event) => {
     const transcript = event.results[0][0].transcript;
-    setRecognizedText(transcript);
-    sendTextToBackend(transcript);
+    setRecognizedText(transcript);  // Set new recognized text
+    sendTextToBackend(transcript);  // Process the new text
   };
 
   recognition.onerror = (event) => {
@@ -46,6 +46,13 @@ export default function AiBot() {
 
   const startListening = () => {
     setListening(true);
+    setRecognizedText("");  // Reset recognized text when starting new listening
+    setAiResponse("");  // Clear the old AI response
+    if (audioRef.current) {
+      audioRef.current.pause();  // Stop the old audio if it’s playing
+      audioRef.current = null;  // Reset audio reference
+    }
+
     recognition.start();
     listeningTimeoutRef.current = setTimeout(() => {
       if (listening) {
@@ -67,7 +74,7 @@ export default function AiBot() {
       setLoadingAudio(true);
       const res = await axios.post(`${BACKEND_URL}/ai-process`, { text });
       setAiResponse(res.data.response);
-      callElevenLabsTTS(res.data.response);
+      callElevenLabsTTS(res.data.response);  // Call TTS with the new response
     } catch (error) {
       console.error("Error processing AI text", error);
     }
@@ -75,9 +82,17 @@ export default function AiBot() {
 
   const callElevenLabsTTS = async (text) => {
     setResponseReady(false);
+    setLoadingAudio(true);
+  
+    // If there's ongoing audio, stop it and reset the reference
+    if (audioRef.current) {
+      audioRef.current.pause();  // Pause the current audio
+      audioRef.current = null;    // Reset the audio reference
+    }
+  
     const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_LABS_VOICE_ID}`;
-    const modifiedText = text.replace(/([,.:;?])/g, '$1 <break time="800ms"/>');
-    const ssmlText = `<speak><prosody rate="30%">${modifiedText}</prosody></speak>`;
+    const ssmlText = `<speak>${text}</speak>`;  // Simplified SSML
+  
     try {
       const response = await fetch(ttsUrl, {
         method: "POST",
@@ -90,23 +105,34 @@ export default function AiBot() {
           voice_settings: { stability: 0.5, similarity_boost: 0.5 },
         }),
       });
+  
       if (!response.ok) {
         throw new Error(`TTS API error: ${response.statusText}`);
       }
+  
       const audioBlob = await response.blob();
       const audioUrl = URL.createObjectURL(audioBlob);
+  
+      // Create new audio and play it
       const audio = new Audio(audioUrl);
+
+      if (audioRef.current) {
+      audioRef.current.pause();  // Stop the old audio if it’s playing
+      audioRef.current = null;  // Reset audio reference
+    }
       audio.onloadeddata = () => {
         setLoadingAudio(false);
         setResponseReady(true);
+        audio.play();
       };
-      audio.play();
+  
+      // Set the current audio reference to stop the previous one if it exists
       audioRef.current = audio;
     } catch (error) {
       console.error("Error in ElevenLabs TTS:", error);
       setLoadingAudio(false);
     }
-  };
+  };  
 
   return (
     <Box
@@ -144,8 +170,6 @@ export default function AiBot() {
                   color="success"
                   onMouseDown={startListening}
                   onMouseUp={stopListening}
-                  onTouchStart={startListening}
-                  onTouchEnd={stopListening}
                   startIcon={listening ? <MicIcon /> : <MicOffIcon />}
                   sx={{
                     py: 1.5,
@@ -158,7 +182,7 @@ export default function AiBot() {
               </Grid>
               <Grid item xs={12}>
                 <Typography variant="h6" gutterBottom sx={{ color: "#2E7D32", fontSize: { xs: "1rem", sm: "1.2rem" } }}>
-                  Your Speech:
+                  Your Prompt:
                 </Typography>
                 <Typography
                   variant="body1"
