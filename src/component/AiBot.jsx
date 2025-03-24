@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import axios from "axios";
 import { 
   Button, 
@@ -20,79 +20,123 @@ const ELEVEN_LABS_VOICE_ID = import.meta.env.VITE_ELEVEN_LABS_VOICE_ID;
 const MAX_LISTENING_DURATION = 300000; // 5 minutes
 
 export default function AiBot() {
+  // State variables for tracking UI and data flow
   const [listening, setListening] = useState(false);
   const [recognizedText, setRecognizedText] = useState("");
   const [aiResponse, setAiResponse] = useState("");
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [responseReady, setResponseReady] = useState(false);
+
+  // Refs for managing the audio player, timeouts, and speech recognition
   const audioRef = useRef(null);
   const listeningTimeoutRef = useRef(null);
+  const debounceTimerRef = useRef(null);
+  const recognitionRef = useRef(null);
 
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const recognition = new SpeechRecognition();
-  recognition.interimResults = false;
-  recognition.continuous = false;
-  recognition.lang = "en-US";
+  // Initialize SpeechRecognition only once, ensuring it doesn't get recreated on each render
+  useEffect(() => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      recognitionRef.current = new SpeechRecognition();
+      recognitionRef.current.interimResults = false;
+      recognitionRef.current.continuous = false;
+      recognitionRef.current.lang = "en-US";
 
-  recognition.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    setRecognizedText(transcript);  // Set new recognized text
-    sendTextToBackend(transcript);  // Process the new text
-  };
+      // Event handler for when speech recognition has a result
+      recognitionRef.current.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        setRecognizedText(transcript);  // Set recognized text in state
+        sendTextToBackend(transcript);  // Send recognized text for AI processing
+      };
 
-  recognition.onerror = (event) => {
-    console.error("Speech recognition error", event.error);
-  };
-
-  const startListening = () => {
-    setListening(true);
-    setRecognizedText("");  // Reset recognized text when starting new listening
-    setAiResponse("");  // Clear the old AI response
-    if (audioRef.current) {
-      audioRef.current.pause();  // Stop the old audio if it’s playing
-      audioRef.current = null;  // Reset audio reference
+      // Error handling for speech recognition
+      recognitionRef.current.onerror = (event) => {
+        console.error("Speech recognition error", event.error);
+      };
+    } else {
+      console.error("Browser does not support SpeechRecognition");
     }
+  }, []);
 
-    recognition.start();
+  // Function to start speech recognition after debounce period
+  const startRecognition = () => {
+    setListening(true);
+    setRecognizedText("");  // Clear any previously recognized text
+    setAiResponse("");      // Clear previous AI response
+    if (audioRef.current) {
+      audioRef.current.pause();  // Stop any previous audio
+      audioRef.current = null;
+    }
+    if (recognitionRef.current) {
+      recognitionRef.current.start();  // Start speech recognition
+    }
+    // Set a timeout to stop recognition after MAX_LISTENING_DURATION (5 minutes)
     listeningTimeoutRef.current = setTimeout(() => {
       if (listening) {
-        stopListening();
+        stopRecognition();
       }
     }, MAX_LISTENING_DURATION);
   };
 
-  const stopListening = () => {
-    setListening(false);
-    recognition.stop();
+  // Function to stop speech recognition immediately
+  const stopRecognition = () => {
+    setListening(false);  // Update UI to show not listening
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();  // Stop recognition immediately
+    }
     if (listeningTimeoutRef.current) {
-      clearTimeout(listeningTimeoutRef.current);
+      clearTimeout(listeningTimeoutRef.current);  // Clear the timeout to stop after MAX_LISTENING_DURATION
     }
   };
 
+  // Mouse down event handler that triggers speech recognition with a debounce of 500ms
+  const handleMouseDown = () => {
+    // Set a debounce timer to start recognition only if button is held for 500ms
+    debounceTimerRef.current = setTimeout(() => {
+      startRecognition();  // Start speech recognition after debounce
+      debounceTimerRef.current = null;  // Reset debounce timer
+    }, 500);
+  };
+
+  // Mouse up event handler to stop recognition immediately if it is already started
+  const handleMouseUp = () => {
+    // If debounce timer is set, cancel it
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    // If recognition is in progress, stop it immediately
+    if (listening) {
+      stopRecognition();
+    }
+  };
+
+  // Function to send the recognized text to the backend for AI processing
   const sendTextToBackend = async (text) => {
     try {
-      setLoadingAudio(true);
+      setLoadingAudio(true);  // Set loading state while awaiting AI response
       const res = await axios.post(`${BACKEND_URL}/ai-process`, { text });
-      setAiResponse(res.data.response);
-      callElevenLabsTTS(res.data.response);  // Call TTS with the new response
+      setAiResponse(res.data.response);  // Set the response from the backend
+      callElevenLabsTTS(res.data.response);  // Call TTS to convert the response to speech
     } catch (error) {
-      console.error("Error processing AI text", error);
+      console.error("Error processing AI text", error);  // Handle any errors from backend call
     }
   };
 
+  // Function to call Eleven Labs TTS API to convert text to speech
   const callElevenLabsTTS = async (text) => {
-    setResponseReady(false);
-    setLoadingAudio(true);
-  
-    // If there's ongoing audio, stop it and reset the reference
+    setResponseReady(false);  // Set response state to false while audio is loading
+    setLoadingAudio(true);  // Show loading spinner for audio
+
+    // Stop any ongoing audio playback
     if (audioRef.current) {
-      audioRef.current.pause();  // Pause the current audio
-      audioRef.current = null;    // Reset the audio reference
+      audioRef.current.pause();
+      audioRef.current = null;
     }
-  
+
     const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_LABS_VOICE_ID}`;
-    const ssmlText = `<speak>${text}</speak>`;  // Simplified SSML
-  
+    const ssmlText = `<speak>${text}</speak>`;  // Wrap text in SSML for TTS
+
     try {
       const response = await fetch(ttsUrl, {
         method: "POST",
@@ -105,34 +149,36 @@ export default function AiBot() {
           voice_settings: { stability: 0.5, similarity_boost: 0.5 },
         }),
       });
-  
+
       if (!response.ok) {
         throw new Error(`TTS API error: ${response.statusText}`);
       }
-  
-      const audioBlob = await response.blob();
-      const audioUrl = URL.createObjectURL(audioBlob);
-  
-      // Create new audio and play it
-      const audio = new Audio(audioUrl);
 
+      const audioBlob = await response.blob();  // Get audio blob from TTS API
+      const audioUrl = URL.createObjectURL(audioBlob);  // Create a URL for the audio
+
+      const audio = new Audio(audioUrl);  // Create a new audio object
+
+      // Stop any existing audio playback
       if (audioRef.current) {
-      audioRef.current.pause();  // Stop the old audio if it’s playing
-      audioRef.current = null;  // Reset audio reference
-    }
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+
+      // Play the audio once it's ready
       audio.onloadeddata = () => {
-        setLoadingAudio(false);
-        setResponseReady(true);
-        audio.play();
+        setLoadingAudio(false);  // Set loading to false once the audio is loaded
+        setResponseReady(true);  // Indicate that the response is ready
+        audio.play();  // Start playing the audio
       };
-  
-      // Set the current audio reference to stop the previous one if it exists
+
+      // Store reference to the current audio
       audioRef.current = audio;
     } catch (error) {
-      console.error("Error in ElevenLabs TTS:", error);
-      setLoadingAudio(false);
+      console.error("Error in ElevenLabs TTS:", error);  // Handle any errors from the TTS API
+      setLoadingAudio(false);  // Stop the loading spinner
     }
-  };  
+  };
 
   return (
     <Box
@@ -168,8 +214,8 @@ export default function AiBot() {
                 <Button
                   variant="contained"
                   color="success"
-                  onMouseDown={startListening}
-                  onMouseUp={stopListening}
+                  onMouseDown={handleMouseDown}  // Trigger recognition after debounce
+                  onMouseUp={handleMouseUp}  // Stop recognition immediately
                   startIcon={listening ? <MicIcon /> : <MicOffIcon />}
                   sx={{
                     py: 1.5,
@@ -177,7 +223,7 @@ export default function AiBot() {
                     fontSize: { xs: "0.9rem", sm: "1rem" },
                   }}
                 >
-                  {listening ? "Listening..." : "Hold to Speak"}
+                  {listening ? "Listening..." : "Hold to Speak"}  {/* Button text changes based on listening state */}
                 </Button>
               </Grid>
               <Grid item xs={12}>
@@ -194,7 +240,7 @@ export default function AiBot() {
                     fontSize: { xs: "0.8rem", sm: "1rem" },
                   }}
                 >
-                  {recognizedText}
+                  {recognizedText}  {/* Display the recognized speech */}
                 </Typography>
               </Grid>
               <Grid item xs={12}>
@@ -219,7 +265,7 @@ export default function AiBot() {
                       mb: 2,
                     }}
                   >
-                    {aiResponse}
+                    {aiResponse}  {/* Display the AI response */}
                   </Typography>
                 )}
                 {loadingAudio && (
