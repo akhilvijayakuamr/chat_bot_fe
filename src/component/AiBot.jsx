@@ -111,6 +111,17 @@ export default function AiBot() {
     }
   };
 
+  // Touch event handlers for mobile devices
+  const handleTouchStart = (e) => {
+    e.preventDefault(); // Prevent default touch behavior
+    handleMouseDown();
+  };
+
+  const handleTouchEnd = (e) => {
+    e.preventDefault(); // Prevent default touch behavior
+    handleMouseUp();
+  };
+
   // Function to send the recognized text to the backend for AI processing
   const sendTextToBackend = async (text) => {
     try {
@@ -214,16 +225,19 @@ export default function AiBot() {
                 <Button
                   variant="contained"
                   color="success"
-                  onMouseDown={handleMouseDown}  // Trigger recognition after debounce
-                  onMouseUp={handleMouseUp}  // Stop recognition immediately
+                  onMouseDown={handleMouseDown}
+                  onMouseUp={handleMouseUp}
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
                   startIcon={listening ? <MicIcon /> : <MicOffIcon />}
                   sx={{
                     py: 1.5,
                     px: 3,
                     fontSize: { xs: "0.9rem", sm: "1rem" },
+                    touchAction: "none", // Prevent default touch actions
                   }}
                 >
-                  {listening ? "Listening..." : "Hold to Speak"}  {/* Button text changes based on listening state */}
+                  {listening ? "Listening..." : "Hold to Speak"}
                 </Button>
               </Grid>
               <Grid item xs={12}>
