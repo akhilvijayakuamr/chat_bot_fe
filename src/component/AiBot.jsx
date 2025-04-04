@@ -1,15 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import axios from "axios";
-import { 
-  Button, 
-  Typography, 
-  Card, 
-  CardContent, 
-  Box, 
-  CircularProgress,
-  Container,
-  Grid
-} from "@mui/material";
+import { Button, Typography, Card, CardContent, Box, CircularProgress, Container, Grid } from "@mui/material";
 import MicIcon from '@mui/icons-material/Mic';
 import MicOffIcon from '@mui/icons-material/MicOff';
 import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
@@ -17,127 +8,118 @@ import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL;
 const API_KEY = import.meta.env.VITE_ELEVEN_LABS_API_KEY;
 const ELEVEN_LABS_VOICE_ID = import.meta.env.VITE_ELEVEN_LABS_VOICE_ID;
-const MAX_LISTENING_DURATION = 300000; // 5 minutes
 
 export default function AiBot() {
-  // State variables for tracking UI and data flow
-  const [listening, setListening] = useState(false);
-  const [recognizedText, setRecognizedText] = useState("");
-  const [aiResponse, setAiResponse] = useState("");
+  const [recording, setRecording] = useState(false);
   const [loadingAudio, setLoadingAudio] = useState(false);
+  const [aiResponse, setAiResponse] = useState("");
+  const [userText, setUserText] = useState(""); 
   const [responseReady, setResponseReady] = useState(false);
+  const [isPressing, setIsPressing] = useState(false);
+  const pressTimerRef = useRef(null);
 
-  // Refs for managing the audio player, timeouts, and speech recognition
-  const audioRef = useRef(null);
-  const listeningTimeoutRef = useRef(null);
-  const debounceTimerRef = useRef(null);
-  const recognitionRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
 
-  // Initialize SpeechRecognition only once, ensuring it doesn't get recreated on each render
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.interimResults = false;
-      recognitionRef.current.continuous = false;
-      recognitionRef.current.lang = "en-US";
+  const audioRef = useRef(null); // Ref for audio playback
 
-      // Event handler for when speech recognition has a result
-      recognitionRef.current.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        setRecognizedText(transcript);  // Set recognized text in state
-        sendTextToBackend(transcript);  // Send recognized text for AI processing
-      };
-
-      // Error handling for speech recognition
-      recognitionRef.current.onerror = (event) => {
-        console.error("Speech recognition error", event.error);
-      };
-    } else {
-      console.error("Browser does not support SpeechRecognition");
-    }
-  }, []);
-
-  // Function to start speech recognition after debounce period
-  const startRecognition = () => {
-    setListening(true);
-    setRecognizedText("");  // Clear any previously recognized text
-    setAiResponse("");      // Clear previous AI response
+  const startRecording = async () => {
+    // Pause the audio if it's playing
     if (audioRef.current) {
-      audioRef.current.pause();  // Stop any previous audio
-      audioRef.current = null;
+      audioRef.current.pause();
+      audioRef.current = null; // Clear the audio reference
     }
-    if (recognitionRef.current) {
-      recognitionRef.current.start();  // Start speech recognition
-    }
-    // Set a timeout to stop recognition after MAX_LISTENING_DURATION (5 minutes)
-    listeningTimeoutRef.current = setTimeout(() => {
-      if (listening) {
-        stopRecognition();
-      }
-    }, MAX_LISTENING_DURATION);
+
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorderRef.current = new MediaRecorder(stream);
+    audioChunksRef.current = [];
+
+    mediaRecorderRef.current.ondataavailable = (event) => {
+      audioChunksRef.current.push(event.data);
+    };
+
+    mediaRecorderRef.current.onstop = () => {
+      const audioBlob = new Blob(audioChunksRef.current, { type: "audio/wav" });
+      sendAudioToBackend(audioBlob);
+    };
+
+    mediaRecorderRef.current.start();
+    setRecording(true);
   };
 
-  // Function to stop speech recognition immediately
-  const stopRecognition = () => {
-    setListening(false);  // Update UI to show not listening
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();  // Stop recognition immediately
-    }
-    if (listeningTimeoutRef.current) {
-      clearTimeout(listeningTimeoutRef.current);  // Clear the timeout to stop after MAX_LISTENING_DURATION
-    }
+  const stopRecording = () => {
+    mediaRecorderRef.current.stop();
+    setRecording(false);
   };
 
-  // Mouse down event handler that triggers speech recognition with a debounce of 500ms
-  const handleMouseDown = () => {
-    // Set a debounce timer to start recognition only if button is held for 500ms
-    debounceTimerRef.current = setTimeout(() => {
-      startRecognition();  // Start speech recognition after debounce
-      debounceTimerRef.current = null;  // Reset debounce timer
-    }, 500);
-  };
+  const sendAudioToBackend = async (audioBlob) => {
+    setLoadingAudio(true);
+    const formData = new FormData();
+    formData.append("file", audioBlob, "recording.wav");
 
-  // Mouse up event handler to stop recognition immediately if it is already started
-  const handleMouseUp = () => {
-    // If debounce timer is set, cancel it
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = null;
-    }
-    // If recognition is in progress, stop it immediately
-    if (listening) {
-      stopRecognition();
+    try {
+      setLoadingAudio(true); // Set loading state to true while waiting for the backend response
+      const response = await axios.post(`${BACKEND_URL}/ai-process`, formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      const { response: aiResponseText, user_input: userInputText } = response.data; // Destructure response data
+      console.log("Backend Response:", response.data);
+      setAiResponse(aiResponseText); // Set the AI response from the backend
+      setUserText(userInputText); // Set the user input from the backend
+      callElevenLabsTTS(aiResponseText); // Call TTS to convert the AI response to speech
+    } catch (error) {
+      console.error("Error uploading audio:", error);
+      setLoadingAudio(false); // Stop loading state in case of error
     }
   };
 
   // Touch event handlers for mobile devices
   const handleTouchStart = (e) => {
-    e.preventDefault(); // Prevent default touch behavior
-    handleMouseDown();
+    e.preventDefault();
+    setIsPressing(true);
+    
+    // Start a timer to begin recording after a short delay
+    pressTimerRef.current = setTimeout(() => {
+      startRecording();
+    }, 300); // 300ms delay before starting recording
   };
 
   const handleTouchEnd = (e) => {
-    e.preventDefault(); // Prevent default touch behavior
-    handleMouseUp();
-  };
-
-  // Function to send the recognized text to the backend for AI processing
-  const sendTextToBackend = async (text) => {
-    try {
-      setLoadingAudio(true);  // Set loading state while awaiting AI response
-      const res = await axios.post(`${BACKEND_URL}/ai-process`, { text });
-      setAiResponse(res.data.response);  // Set the response from the backend
-      callElevenLabsTTS(res.data.response);  // Call TTS to convert the response to speech
-    } catch (error) {
-      console.error("Error processing AI text", error);  // Handle any errors from backend call
+    e.preventDefault();
+    setIsPressing(false);
+    
+    // Clear the press timer if it exists
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    
+    // Only stop recording if we were actually recording
+    if (recording) {
+      stopRecording();
     }
   };
 
-  // Function to call Eleven Labs TTS API to convert text to speech
+  const handleTouchCancel = (e) => {
+    e.preventDefault();
+    setIsPressing(false);
+    
+    // Clear the press timer if it exists
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    
+    // Only stop recording if we were actually recording
+    if (recording) {
+      stopRecording();
+    }
+  };
+
   const callElevenLabsTTS = async (text) => {
-    setResponseReady(false);  // Set response state to false while audio is loading
-    setLoadingAudio(true);  // Show loading spinner for audio
+    setLoadingAudio(true); // Set loading state while awaiting Eleven Labs response
+    setResponseReady(false); // Response is not ready until Eleven Labs finishes TTS conversion
 
     // Stop any ongoing audio playback
     if (audioRef.current) {
@@ -146,7 +128,12 @@ export default function AiBot() {
     }
 
     const ttsUrl = `https://api.elevenlabs.io/v1/text-to-speech/${ELEVEN_LABS_VOICE_ID}`;
-    const ssmlText = `<speak>${text}</speak>`;  // Wrap text in SSML for TTS
+    const ssmlText = `<speak>
+                        <prosody rate="5%">
+                          ${text.replace(/([.,!?;:])/g, "$1<break time='200ms'/>")}
+                        </prosody>
+                      </speak>`;
+    // Wrap text in SSML for TTS
 
     try {
       const response = await fetch(ttsUrl, {
@@ -165,10 +152,10 @@ export default function AiBot() {
         throw new Error(`TTS API error: ${response.statusText}`);
       }
 
-      const audioBlob = await response.blob();  // Get audio blob from TTS API
-      const audioUrl = URL.createObjectURL(audioBlob);  // Create a URL for the audio
+      const audioBlob = await response.blob(); // Get audio blob from TTS API
+      const audioUrl = URL.createObjectURL(audioBlob); // Create a URL for the audio
 
-      const audio = new Audio(audioUrl);  // Create a new audio object
+      const audio = new Audio(audioUrl); // Create a new audio object
 
       // Stop any existing audio playback
       if (audioRef.current) {
@@ -178,16 +165,16 @@ export default function AiBot() {
 
       // Play the audio once it's ready
       audio.onloadeddata = () => {
-        setLoadingAudio(false);  // Set loading to false once the audio is loaded
-        setResponseReady(true);  // Indicate that the response is ready
-        audio.play();  // Start playing the audio
+        setLoadingAudio(false); // Stop loading state once the audio is loaded
+        setResponseReady(true); // Set response as ready
+        audio.play(); // Start playing the audio
       };
 
       // Store reference to the current audio
       audioRef.current = audio;
     } catch (error) {
-      console.error("Error in ElevenLabs TTS:", error);  // Handle any errors from the TTS API
-      setLoadingAudio(false);  // Stop the loading spinner
+      console.error("Error in ElevenLabs TTS:", error); // Handle any errors from the TTS API
+      setLoadingAudio(false); // Stop the loading spinner
     }
   };
 
@@ -225,67 +212,74 @@ export default function AiBot() {
                 <Button
                   variant="contained"
                   color="success"
-                  onMouseDown={handleMouseDown}
-                  onMouseUp={handleMouseUp}
                   onTouchStart={handleTouchStart}
                   onTouchEnd={handleTouchEnd}
-                  startIcon={listening ? <MicIcon /> : <MicOffIcon />}
+                  onTouchCancel={handleTouchCancel}
+                  onMouseDown={startRecording}
+                  onMouseUp={stopRecording}
+                  startIcon={recording ? <MicIcon /> : <MicOffIcon />}
                   sx={{
                     py: 1.5,
                     px: 3,
+                    mb: 2,
                     fontSize: { xs: "0.9rem", sm: "1rem" },
-                    touchAction: "none", // Prevent default touch actions
+                    touchAction: "none",
+                    transform: isPressing ? 'scale(0.95)' : 'scale(1)',
+                    transition: 'transform 0.1s ease',
+                    backgroundColor: isPressing ? '#1b5e20' : undefined,
                   }}
                 >
-                  {listening ? "Listening..." : "Hold to Speak"}
+                  {recording ? "Recording..." : isPressing ? "Hold to Speak" : "Hold to Speak"}
                 </Button>
               </Grid>
               <Grid item xs={12}>
-                <Typography variant="h6" gutterBottom sx={{ color: "#2E7D32", fontSize: { xs: "1rem", sm: "1.2rem" } }}>
-                  Your Prompt:
-                </Typography>
-                <Typography
-                  variant="body1"
-                  sx={{
-                    backgroundColor: "#e8f5e9",
-                    p: 2,
-                    borderRadius: "8px",
-                    minHeight: "50px",
-                    fontSize: { xs: "0.8rem", sm: "1rem" },
-                  }}
-                >
-                  {recognizedText}  {/* Display the recognized speech */}
-                </Typography>
-              </Grid>
-              <Grid item xs={12}>
-                <Typography variant="h6" gutterBottom sx={{ color: "#2E7D32", fontSize: { xs: "1rem", sm: "1.2rem" } }}>
-                  Tiffany's Response:
-                </Typography>
                 {loadingAudio && (
                   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100px" }}>
                     <CircularProgress size={36} color="success" sx={{ mr: 1 }} />
-                    <Typography variant="body1">Loading ...</Typography>
+                    <Typography variant="body1">Processing Audio...</Typography>
                   </Box>
                 )}
                 {responseReady && (
-                  <Typography
-                    variant="body1"
-                    sx={{
-                      backgroundColor: "#fff9c4",
-                      p: 2,
-                      borderRadius: "8px",
-                      minHeight: "50px",
-                      fontSize: { xs: "0.8rem", sm: "1rem" },
-                      mb: 2,
-                    }}
-                  >
-                    {aiResponse}  {/* Display the AI response */}
-                  </Typography>
-                )}
-                {loadingAudio && (
-                  <Typography variant="body2" sx={{ textAlign: "center", color: "#757575" }}>
-                    Awaiting response...
-                  </Typography>
+                  <Grid container spacing={2} direction="column">
+                    <Typography
+                      variant="body1"
+                      sx={{
+                        backgroundColor: "#fff9c4",
+                        p: 2,
+                        borderRadius: "8px",
+                        minHeight: "50px",
+                        fontSize: { xs: "0.8rem", sm: "1rem" },
+                        mb: 2,
+                        boxShadow: 2, // Add a subtle shadow to distinguish the sections
+                      }}
+                    >
+                      <Box sx={{ fontWeight: "bold", color: "#2E7D32" }}>
+                        Your Prompt:
+                      </Box>
+                      <Box sx={{ fontStyle: "italic", color: "#444" }}>
+                        {userText}
+                      </Box>
+                    </Typography>
+                    
+                    <Typography
+                      variant="body1"
+                      sx={{
+                        backgroundColor: "#e8f5e9",
+                        p: 2,
+                        borderRadius: "8px",
+                        minHeight: "50px",
+                        fontSize: { xs: "0.8rem", sm: "1rem" },
+                        boxShadow: 2, // Add a subtle shadow to distinguish the sections
+                      }}
+                    >
+                      <Box sx={{ fontWeight: "bold", color: "#388e3c" }}>
+                        Tiffy's Response:
+                      </Box>
+                      <Box sx={{ color: "#444" }}>
+                        {aiResponse}
+                      </Box>
+                    </Typography>
+                  </Grid>
                 )}
               </Grid>
             </Grid>
