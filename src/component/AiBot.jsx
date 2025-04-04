@@ -15,6 +15,8 @@ export default function AiBot() {
   const [aiResponse, setAiResponse] = useState("");
   const [userText, setUserText] = useState(""); 
   const [responseReady, setResponseReady] = useState(false);
+  const [isPressing, setIsPressing] = useState(false);
+  const pressTimerRef = useRef(null);
 
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
@@ -72,17 +74,47 @@ export default function AiBot() {
     }
   };
 
-
-
-   // Touch event handlers for mobile devices
-   const handleTouchStart = (e) => {
-    e.preventDefault(); // Prevent default touch behavior
-    startRecording();
+  // Touch event handlers for mobile devices
+  const handleTouchStart = (e) => {
+    e.preventDefault();
+    setIsPressing(true);
+    
+    // Start a timer to begin recording after a short delay
+    pressTimerRef.current = setTimeout(() => {
+      startRecording();
+    }, 300); // 300ms delay before starting recording
   };
 
   const handleTouchEnd = (e) => {
-    e.preventDefault(); // Prevent default touch behavior
-    stopRecording();
+    e.preventDefault();
+    setIsPressing(false);
+    
+    // Clear the press timer if it exists
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    
+    // Only stop recording if we were actually recording
+    if (recording) {
+      stopRecording();
+    }
+  };
+
+  const handleTouchCancel = (e) => {
+    e.preventDefault();
+    setIsPressing(false);
+    
+    // Clear the press timer if it exists
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+    
+    // Only stop recording if we were actually recording
+    if (recording) {
+      stopRecording();
+    }
   };
 
   const callElevenLabsTTS = async (text) => {
@@ -180,20 +212,24 @@ export default function AiBot() {
                 <Button
                   variant="contained"
                   color="success"
-                  onTouchStart={handleTouchStart} // Mobile support for touch events
-                  onTouchEnd={handleTouchEnd} // Stop recording when touch ends
-                  onMouseDown={startRecording} // Desktop support for mouse events
-                  onMouseUp={stopRecording} // Stop recording when mouse button is released
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
+                  onTouchCancel={handleTouchCancel}
+                  onMouseDown={startRecording}
+                  onMouseUp={stopRecording}
                   startIcon={recording ? <MicIcon /> : <MicOffIcon />}
                   sx={{
                     py: 1.5,
                     px: 3,
                     mb: 2,
                     fontSize: { xs: "0.9rem", sm: "1rem" },
-                    touchAction: "none", // Prevent default touch actions
+                    touchAction: "none",
+                    transform: isPressing ? 'scale(0.95)' : 'scale(1)',
+                    transition: 'transform 0.1s ease',
+                    backgroundColor: isPressing ? '#1b5e20' : undefined,
                   }}
                 >
-                  {recording ? "Recording..." : "Hold to Speak"}
+                  {recording ? "Recording..." : isPressing ? "Hold to Speak" : "Hold to Speak"}
                 </Button>
               </Grid>
               <Grid item xs={12}>
