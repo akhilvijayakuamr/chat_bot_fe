@@ -228,6 +228,7 @@ export default function AiBot() {
                     transition: 'transform 0.1s ease',
                     backgroundColor: isPressing ? '#1b5e20' : undefined,
                   }}
+                  disabled={loadingAudio}
                 >
                   {recording ? "Recording..." : loadingAudio ? "Processing" : isPressing ? "Hold to Speak" : "Hold to Speak"}
                 </Button>
