@@ -229,14 +229,13 @@ export default function AiBot() {
                     backgroundColor: isPressing ? '#1b5e20' : undefined,
                   }}
                 >
-                  {recording ? "Recording..." : isPressing ? "Hold to Speak" : "Hold to Speak"}
+                  {recording ? "Recording..." : loadingAudio ? "Processing" : isPressing ? "Hold to Speak" : "Hold to Speak"}
                 </Button>
               </Grid>
               <Grid item xs={12}>
                 {loadingAudio && (
                   <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100px" }}>
                     <CircularProgress size={36} color="success" sx={{ mr: 1 }} />
-                    <Typography variant="body1">Processing Audio...</Typography>
                   </Box>
                 )}
                 {responseReady && (
