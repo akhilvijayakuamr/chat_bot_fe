@@ -241,26 +241,7 @@ export default function AiBot() {
                 )}
                 {responseReady && (
                   <Grid container spacing={2} direction="column">
-                    <Typography
-                      variant="body1"
-                      sx={{
-                        backgroundColor: "#fff9c4",
-                        p: 2,
-                        borderRadius: "8px",
-                        minHeight: "50px",
-                        fontSize: { xs: "0.8rem", sm: "1rem" },
-                        mb: 2,
-                        boxShadow: 2, // Add a subtle shadow to distinguish the sections
-                      }}
-                    >
-                      <Box sx={{ fontWeight: "bold", color: "#2E7D32" }}>
-                        Your Prompt:
-                      </Box>
-                      <Box sx={{ fontStyle: "italic", color: "#444" }}>
-                        {userText}
-                      </Box>
-                    </Typography>
-                    
+
                     <Typography
                       variant="body1"
                       sx={{
